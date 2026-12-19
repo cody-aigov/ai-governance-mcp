@@ -1,5 +1,7 @@
 # AI Governance Controls
 
+<!-- mcp-name: io.github.cody-aigov/ai-governance-controls -->
+
 AI governance checks for MCP-compatible assistants. Use this server to review AI system prompts, classify deployment risk, plan adversarial testing, and inspect an MCP server configuration before connecting it to an agent.
 
 Works in Claude Code, Cursor, Windsurf, Codex, and any other MCP-compatible tool.

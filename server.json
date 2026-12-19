@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.cody-aigov/ai-governance-controls",
+  "title": "AI Governance Controls",
+  "description": "AI governance checks plus 141 controls and 53 implementation kits from aigovernance.com.",
+  "repository": {
+    "url": "https://github.com/cody-aigov/ai-governance-mcp",
+    "source": "github"
+  },
+  "websiteUrl": "https://aigovernance.com",
+  "version": "0.3.1",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "ai-governance-controls",
+      "version": "0.3.1",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

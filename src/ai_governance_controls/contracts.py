@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from .content_pack import pack_version
 
 SCHEMA_VERSION = "1.0"
-TOOL_VERSION = "0.3.0"
+TOOL_VERSION = "0.3.1"
 CONTENT_PACK_VERSION = pack_version()
 
 class EvidenceReference(BaseModel):
