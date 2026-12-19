@@ -91,7 +91,7 @@ Add this block to your MCP configuration file. No global install required.
   "mcpServers": {
     "ai-governance-controls": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/cody-aigov/ai-governance-mcp", "ai-governance-controls"]
+      "args": ["ai-governance-controls"]
     }
   }
 }
