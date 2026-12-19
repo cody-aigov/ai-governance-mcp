@@ -4,7 +4,7 @@ AI governance checks for MCP-compatible assistants. Use this server to review AI
 
 Works in Claude Code, Cursor, Windsurf, Codex, and any other MCP-compatible tool.
 
-Built on the control library from [AI Governance Institute](https://aigovernance.com).
+Built on the control library from [AI Governance Institute](https://aigovernance.com). More at [aigovernance.com](https://aigovernance.com).
 
 ---
 
