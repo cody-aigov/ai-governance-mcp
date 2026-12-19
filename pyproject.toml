@@ -27,6 +27,8 @@ testpaths = ["tests"]
 
 [project.urls]
 Homepage = "https://aigovernance.com"
+Controls = "https://aigovernance.com/controls"
+Templates = "https://aigovernance.com/templates"
 Repository = "https://github.com/cody-aigov/ai-governance-mcp"
 
 [tool.hatch.build.targets.wheel]
