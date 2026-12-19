@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv, hashlib, io, json, re
 from typing import Any
 from .contracts import *
-from .content_pack import content_pack, resolve_control
+from .content_pack import ATTRIBUTION, content_pack, resolve_control, resolve_kit, resolve_kit_artifact
 
 MAX_INPUT = 100_000
 MAX_MANIFEST_TOOLS = 500
@@ -14,24 +14,94 @@ def _text(value: Any, name: str) -> str:
     if len(value) > MAX_INPUT: raise ValueError(f"LIMIT_EXCEEDED: {name} exceeds {MAX_INPUT} characters")
     return value
 
+MAX_SEARCH_RESULTS = 20
+CONTROL_SECTIONS = ("title", "summary", "objective", "domain_label", "typical_owner", "implementation_effort",
+                    "applies_to_agents", "evidence_requirements", "related_regulations", "related_playbooks", "url")
+DEFAULT_CONTROL_SECTIONS = ["title", "summary", "objective", "evidence_requirements", "related_regulations", "url"]
+CLICK_THROUGH = "Implementation notes, a worked example and maturity levels for this control are on its page: {url}"
+
+
+def _tokens(query: str) -> list[str]:
+    return [t for t in re.findall(r"[a-z0-9]+(?:-[0-9]+)?", query.lower()) if len(t) > 1]
+
+
+def _score(tokens: list[str], weighted: list[tuple[str, int]]) -> int:
+    return sum(w for t in tokens for text, w in weighted if t in text)
+
+
 def governance_search(query: str, domain: str | None = None, artifact_type: str | None = None, agent_relevance: bool | None = None) -> dict:
-    query = _text(query, "query").lower()
-    pack = content_pack(); hits = []
-    for cid, c in pack["controls"].items():
-        hay = " ".join([cid, c["title"], c["objective"], c["slug"]]).lower()
-        score = sum(1 for token in query.split() if token in hay)
-        if score: hits.append({"id": cid, "type": "control", "title": c["title"], "snippet": c["objective"], "score": score, "content_pack_version": pack["manifest"]["packVersion"]})
-    for key in pack["kits"]["mcp-governance"]["artifacts"]:
-        if query in key or any(t in key for t in query.split()): hits.append({"id": key, "type": "kit_artifact", "title": key, "snippet": "MCP governance kit artifact", "score": 1, "content_pack_version": pack["manifest"]["packVersion"]})
-    return {"schema_version": SCHEMA_VERSION, "results": sorted(hits, key=lambda x: -x["score"])}
+    """Search the bundled control library and implementation kits.
+
+    artifact_type: "control", "kit" or "kit_artifact" to limit results. domain: a control
+    domain such as "agentic_ai" or "Agentic AI". agent_relevance: only controls that apply
+    to AI agents. Returns up to 20 ranked results with canonical IDs for governance_get.
+    """
+    query = _text(query, "query")
+    tokens = _tokens(query) or [query.lower().strip()]
+    if artifact_type not in (None, "control", "kit", "kit_artifact"):
+        raise ValueError("INVALID_INPUT: artifact_type must be control, kit or kit_artifact")
+    pack = content_pack(); version = pack["manifest"]["packVersion"]; hits = []
+    want_domain = domain.lower().replace(" ", "_").replace("&", "").replace("__", "_") if domain else None
+    if artifact_type in (None, "control"):
+        for cid, c in pack["controls"].items():
+            if want_domain and want_domain not in (c["domain"], c["domain_label"].lower().replace(" ", "_").replace("&", "").replace("__", "_")):
+                continue
+            if agent_relevance is not None and bool(c.get("applies_to_agents")) != agent_relevance:
+                continue
+            score = _score(tokens, [(cid.lower(), 5), (c["title"].lower(), 4), (c.get("summary", "").lower(), 2),
+                                    (c.get("objective", "").lower(), 2), (c["domain_label"].lower(), 1),
+                                    (" ".join(c.get("evidence_requirements", [])).lower(), 1),
+                                    (" ".join(r["name"] for r in c.get("related_regulations", [])).lower(), 1)])
+            if score:
+                hits.append({"id": cid, "type": "control", "title": c["title"], "snippet": c.get("summary") or c.get("objective", ""),
+                             "url": c["url"], "score": score})
+    if artifact_type in (None, "kit", "kit_artifact") and not (want_domain or agent_relevance is not None):
+        for slug, k in pack["kits"].items():
+            if artifact_type in (None, "kit"):
+                score = _score(tokens, [(slug, 3), (k["title"].lower(), 4), (k["summary"].lower(), 2)])
+                if score:
+                    hits.append({"id": slug, "type": "kit", "title": k["title"], "snippet": k["summary"], "url": k["url"], "score": score})
+            if artifact_type in (None, "kit_artifact"):
+                for key, a in k["artifacts"].items():
+                    score = _score(tokens, [(key, 3), (a["name"].lower(), 4), (a["purpose"].lower(), 2)])
+                    if score:
+                        hits.append({"id": f"{slug}/{key}", "type": "kit_artifact", "title": a["name"], "snippet": a["purpose"],
+                                     "url": k["url"], "score": score})
+    hits.sort(key=lambda x: (-x["score"], x["id"]))
+    return {"schema_version": SCHEMA_VERSION, "content_pack_version": version, "total_matches": len(hits),
+            "results": hits[:MAX_SEARCH_RESULTS], "attribution": ATTRIBUTION}
+
 
 def governance_get(canonical_id: str, requested_sections: list[str] | None = None) -> dict:
+    """Retrieve one control (e.g. "AGT-019"), kit (its slug) or kit artifact ("kit-slug/artifact-key").
+
+    Controls return their summary, objective, evidence requirements and the regulations
+    they support; optional sections: domain_label, typical_owner, implementation_effort,
+    applies_to_agents, related_playbooks. Kit artifacts return the template, worked example
+    and acceptance criteria.
+    """
+    canonical_id = _text(canonical_id, "canonical_id").strip()
+    base = {"schema_version": SCHEMA_VERSION, "content_pack_version": CONTENT_PACK_VERSION, "attribution": ATTRIBUTION}
     item = resolve_control(canonical_id)
-    if item is None:
-        if canonical_id in content_pack()["kits"]["mcp-governance"]["artifacts"]: return {"schema_version": SCHEMA_VERSION, "id": canonical_id, "type": "kit_artifact", "content_pack_version": CONTENT_PACK_VERSION, "sections": {"acceptanceCriteria": content_pack()["kits"]["mcp-governance"]["acceptanceCriteria"][canonical_id]}}
-        raise ValueError("INVALID_INPUT: unknown canonical ID")
-    sections = requested_sections or ["title", "objective", "evidence_requirements"]
-    return {"schema_version": SCHEMA_VERSION, "id": canonical_id, "type": "control", "content_pack_version": CONTENT_PACK_VERSION, "sections": {s: item[s] for s in sections if s in item}}
+    if item is not None:
+        sections = requested_sections or DEFAULT_CONTROL_SECTIONS
+        unknown = [s for s in sections if s not in CONTROL_SECTIONS]
+        if unknown: raise ValueError(f"INVALID_INPUT: unknown sections {unknown}; choose from {list(CONTROL_SECTIONS)}")
+        return {**base, "id": canonical_id.upper(), "type": "control", "url": item["url"],
+                "sections": {s: item[s] for s in sections if s in item}, "more": CLICK_THROUGH.format(url=item["url"])}
+    kit = resolve_kit(canonical_id)
+    if kit is not None:
+        return {**base, "id": canonical_id, "type": "kit", "url": kit["url"],
+                "sections": {"title": kit["title"], "summary": kit["summary"], "who_for": kit["who_for"],
+                             "guide_url": kit["guide_url"], "control_evidence": kit["control_evidence"],
+                             "artifacts": [{"id": f"{canonical_id}/{key}", "name": a["name"], "kind": a["kind"], "purpose": a["purpose"]}
+                                           for key, a in kit["artifacts"].items()]}}
+    found = resolve_kit_artifact(canonical_id)
+    if found is not None:
+        slug, key, art = found
+        return {**base, "id": f"{slug}/{key}", "type": "kit_artifact", "url": resolve_kit(slug)["url"], "sections": art}
+    raise ValueError("INVALID_INPUT: unknown canonical ID; use governance_search to find one")
+
 
 def ai_control_review(system_profile: dict, selected_control_ids: list[str], supplied_artifacts: list[dict] | None = None, system_id: str = "system") -> dict:
     if not isinstance(system_profile, dict): raise ValueError("INVALID_INPUT: system_profile must be an object")

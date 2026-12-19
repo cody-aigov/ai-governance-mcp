@@ -1,6 +1,6 @@
 import json
 import pytest
-from ai_governance_controls.content_pack import content_pack, export_pack
+from ai_governance_controls.content_pack import content_pack, export_pack, verify_pack
 from ai_governance_controls.release_a import (
     ai_control_review, ai_evidence_validate, ai_report_export,
     governance_get, governance_search,
@@ -10,7 +10,7 @@ def test_pack_is_pinned_and_resolves_mcp_controls():
     pack = content_pack()
     assert pack["manifest"]["contentHash"].startswith("sha256:")
     assert "AGT-019" in pack["controls"]
-    assert "mcp-intake" in pack["kits"]["mcp-governance"]["artifacts"]
+    assert "mcp-intake" in pack["kits"]["governing-mcp-servers-and-agent-tools"]["artifacts"]
 
 def test_search_and_get_are_bounded():
     assert governance_search("MCP tool supply chain")["results"]

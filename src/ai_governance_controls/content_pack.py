@@ -1,27 +1,41 @@
-"""Pinned offline governance content pack for Release A."""
+"""Bundled, versioned governance content pack.
+
+`data/content_pack.json` is exported from aigovernance.com by
+`scripts/export_mcp_content_pack.py` in the site repository. It holds the control
+library and implementation kits as published on the site (CC BY 4.0). Regulation
+write-ups, playbook guides, news and Model Radar stay on the site and are linked.
+"""
 from __future__ import annotations
 import hashlib, json
+from functools import lru_cache
+from importlib import resources
 from pathlib import Path
 
-PACK = {
-    "manifest": {"packVersion": "2026-09-12", "schemaVersion": "1.0", "source": "aigovernance-reviewed-publication", "generatedAt": "2026-09-12T00:00:00Z", "editorialApproval": "reviewed-source-export"},
-    "controls": {
-        "AGT-019": {"slug": "ai-tool-plugin-supply-chain-risk-assessment", "title": "AI Tool and Plugin Supply Chain Risk Assessment", "objective": "Prevent compromised third-party tools and plugins from becoming a vector for agent manipulation or exfiltration.", "evidence_requirements": ["Authorized AI tool and plugin inventory with assessment records for each approved tool.", "Tool assessment template and completed assessments for production agents."]},
-        "AGT-011": {"slug": "agent-oauth-scope-drift-detection", "title": "Agent OAuth Scope Drift Detection", "objective": "Detect token scopes exceeding their authorized baseline.", "evidence_requirements": ["Agent OAuth token inventory with authorized scope baselines.", "Scope drift detection configuration and alert history."]},
-        "AGT-002": {"slug": "agent-prompt-injection-defense", "title": "Agent Prompt Injection Defense", "objective": "Separate untrusted content from tool authority.", "evidence_requirements": ["Architecture and controls separating untrusted content from tool execution authority."]},
-        "AGT-006": {"slug": "agent-action-audit-trail", "title": "Agent Action Audit Trail", "objective": "Record agent tool actions with actor and outcome context.", "evidence_requirements": ["Tool-call logs containing tool, actor, target, correlation and outcome fields."]},
-        "AGT-008": {"slug": "agent-environment-isolation", "title": "Agent Environment Isolation", "objective": "Restrict agents to approved tools and environments.", "evidence_requirements": ["Allowlist and network enforcement evidence for approved servers."]},
-    },
-    "kits": {"mcp-governance": {"artifacts": ["mcp-inventory", "mcp-intake", "mcp-credential-standard", "mcp-rereview-log"], "acceptanceCriteria": {"mcp-inventory": ["Every reachable MCP server is listed.", "Untrusted external content is identified.", "Only allowlisted servers are reachable."], "mcp-intake": ["Every exposed tool is listed.", "Untrusted-content separation is architectural.", "A signed-off decision exists before connection."], "mcp-credential-standard": ["No shared or standing personal credential.", "Credentials are scoped to tools, data and targets.", "Revocation has been tested."], "mcp-rereview-log": ["Capability, maintainer, publisher and version changes trigger review.", "New tools are denied by default until reviewed.", "Outcome and effective date are recorded."]}}},
-    "legal_rules": {"EU": {"instrument": "EU AI Act", "provision": "Annex III and Article 6", "sourceUrl": "https://eur-lex.europa.eu/eli/reg/2024/1689/oj/eng", "status": "review_required", "note": "Sector and function facts are required; keywords alone do not establish applicability."}, "NIST": {"instrument": "NIST AI RMF", "provision": "Govern/Map/Measure/Manage", "sourceUrl": "https://www.nist.gov/itl/ai-risk-management-framework", "status": "voluntary", "note": "Framework guidance is not a statutory obligation."}},
-    "references": [{"id": "mcp-kit", "source": "aigovernance.com", "url": "https://aigovernance.com/playbook/governing-mcp-servers-and-agent-tools", "status": "reviewed"}],
-}
+ATTRIBUTION = "Content from AI Governance Institute (aigovernance.com), licensed CC BY 4.0."
+
+
+@lru_cache(maxsize=1)
+def _load() -> dict:
+    text = resources.files(__package__).joinpath("data/content_pack.json").read_text(encoding="utf-8")
+    return json.loads(text)
+
 
 def content_pack() -> dict:
-    payload = json.loads(json.dumps(PACK))
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode()
-    payload["manifest"]["contentHash"] = "sha256:" + hashlib.sha256(canonical).hexdigest()
-    return payload
+    """A copy of the pack, so callers can't mutate the cached original."""
+    return json.loads(json.dumps(_load()))
+
+
+def pack_version() -> str:
+    return _load()["manifest"]["packVersion"]
+
+
+def verify_pack() -> bool:
+    """True when the bundled pack matches the content hash in its manifest."""
+    pack = _load()
+    body = {k: v for k, v in pack.items() if k != "manifest"}
+    canonical = json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+    return pack["manifest"]["contentHash"] == "sha256:" + hashlib.sha256(canonical).hexdigest()
+
 
 def export_pack(path: str | Path | None = None) -> dict:
     pack = content_pack()
@@ -31,5 +45,27 @@ def export_pack(path: str | Path | None = None) -> dict:
 
 export_content_pack = export_pack
 
+
 def resolve_control(control_id: str) -> dict | None:
-    return content_pack()["controls"].get(control_id)
+    item = _load()["controls"].get(str(control_id).strip().upper())
+    return json.loads(json.dumps(item)) if item else None
+
+
+def resolve_kit(slug: str) -> dict | None:
+    item = _load()["kits"].get(str(slug).strip())
+    return json.loads(json.dumps(item)) if item else None
+
+
+def resolve_kit_artifact(artifact_id: str) -> tuple[str, str, dict] | None:
+    """Accepts 'kit-slug/artifact-key', or a bare artifact key when only one kit uses it."""
+    artifact_id = str(artifact_id).strip()
+    kits = _load()["kits"]
+    if "/" in artifact_id:
+        slug, key = artifact_id.split("/", 1)
+        art = kits.get(slug, {}).get("artifacts", {}).get(key)
+        return (slug, key, json.loads(json.dumps(art))) if art else None
+    matches = [(slug, artifact_id, k["artifacts"][artifact_id]) for slug, k in kits.items() if artifact_id in k["artifacts"]]
+    if len(matches) == 1:
+        slug, key, art = matches[0]
+        return slug, key, json.loads(json.dumps(art))
+    return None

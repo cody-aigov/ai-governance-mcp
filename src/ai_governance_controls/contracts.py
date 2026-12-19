@@ -7,9 +7,11 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from .content_pack import pack_version
+
 SCHEMA_VERSION = "1.0"
-TOOL_VERSION = "0.2.0"
-CONTENT_PACK_VERSION = "2026-09-12"
+TOOL_VERSION = "0.3.0"
+CONTENT_PACK_VERSION = pack_version()
 
 class EvidenceReference(BaseModel):
     model_config = ConfigDict(extra="forbid")
